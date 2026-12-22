@@ -25,5 +25,17 @@ const Nativo = (() => {
     }
     return await compartir(blob, nombre) ? 'compartida' : '';
   }
-  return { es, plug, guardar, compartir };
+  /* Imagen que otra app mandó con Compartir o Editar. Devuelve un archivo, o null si no hay ninguna. */
+  async function recibir() {
+    const G = plug('Galeria'); if (!G) return null;
+    const { nombre } = await G.tomar(); if (!nombre) return null;
+    const partes = [];
+    for (;;) {
+      const { base64 } = await G.leer(); if (!base64) break;
+      const t = atob(base64), b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i);
+      partes.push(b);
+    }
+    return new File(partes, nombre);
+  }
+  return { es, plug, guardar, compartir, recibir };
 })();

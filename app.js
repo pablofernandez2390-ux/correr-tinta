@@ -36,9 +36,12 @@ async function abrirArchivo(f) {
   nombre = (f.name || 'imagen').replace(/\.[^.]+$/, '') || 'imagen';
   poner(bmp, Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
 }
-function poner(fuente, w, h) {
+function poner(fuente, w, h, original) {
   cv.width = w; cv.height = h; cx.imageSmoothingQuality = 'high'; cx.drawImage(fuente, 0, 0, w, h);
-  img = cx.getImageData(0, 0, w, h); Motor.cargar(img.data, w, h);
+  img = cx.getImageData(0, 0, w, h); 
+  let ini = null;
+  if (original) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(original, 0, 0, w, h); ini = g.getImageData(0, 0, w, h).data; }
+  Motor.cargar(img.data, w, h, ini); trabajo++; clearTimeout(autoT); origGuardado = false;
   cv.hidden = false; $('#inicio').hidden = true; $('#panel').hidden = false; document.body.classList.remove('vacio');
   sinGuardar = false; botones(); encuadrar();
 }
@@ -50,12 +53,53 @@ function ejemplo() {
   g.lineWidth = 6; g.strokeStyle = '#1f4f8b'; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(110, 1230 + i * 36); g.lineTo(1090, 1230 + i * 36); g.stroke(); }
   nombre = 'ejemplo'; poner(c, 1200, 1500);
 }
-async function elegir() {
-  if (sinGuardar && !await hoja('Tenés cambios sin guardar', 'Si abrís otra imagen, se pierden.', [['Abrir otra igual', 1], ['Seguir con esta', 0, 1]])) return;
-  $('#file').click();
+/* ¿Se puede reemplazar lo que hay? Pregunta si se perdería un trabajo, el abierto o el recuperado. */
+async function puedeReemplazar() {
+  if (img ? !sinGuardar : !pendiente) return true;
+  const r = await hoja('Tenés cambios sin guardar', 'Si abrís otra imagen, se pierden los de «' + (img ? nombre : pendiente.nombre) + '».', [['Seguir con ese trabajo', 'seguir', 1], ['Abrir la otra y perderlos', 'otra'], ['Cancelar', null]]);
+  if (r === 'seguir' && !img) await retomar();
+  return r === 'otra';
+}
+async function elegir() { if (await puedeReemplazar()) $('#file').click(); }
+
+/* ---- Guardado automático, por si Android cierra la app ---- */
+let pendiente = null, trabajo = 0, autoT = 0, origGuardado = false;
+const aPng = c => new Promise(ok => c.toBlob(ok, 'image/png'));
+function programar() { clearTimeout(autoT); if (sinGuardar) autoT = setTimeout(autoguardar, 900); }
+async function autoguardar() {
+  if (!img || !sinGuardar) return;
+  if (Motor.activo || viendo) { programar(); return; }
+  const t = trabajo;
+  try {
+    let c = null;
+    if (!origGuardado) { c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').putImageData(new ImageData(Motor.original, cv.width, cv.height), 0, 0); }
+    const d = { nombre, w: cv.width, h: cv.height };
+    [d.imagen, d.original] = await Promise.all([aPng(cv), c && aPng(c)]);
+    if (t !== trabajo || !sinGuardar || !d.imagen || (c && !d.original)) return;   // mientras tanto se guardó o se abrió otra
+    await Borrador.guardar(d); origGuardado = true;
+  } catch (e) { /* sin espacio o sin permiso: se sigue sin copia automática */ }
+}
+function yaGuardado() { sinGuardar = false; clearTimeout(autoT); origGuardado = false; Borrador.borrar(); }
+async function retomar() {
+  const d = pendiente; if (!d) return;
+  try {
+    const [a, b] = await Promise.all([createImageBitmap(d.imagen), createImageBitmap(d.original)]);
+    nombre = d.nombre; pendiente = null; poner(a, d.w, d.h, b); sinGuardar = true; origGuardado = true; avisar('Trabajo recuperado');
+  } catch (e) { pendiente = null; $('#seguir').hidden = true; Borrador.borrar(); hoja('No se pudo recuperar', 'La copia automática no se pudo leer.', [['Entendido', 1, 1]]); }
+}
+$('#seguir').onclick = retomar;
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(autoT); autoguardar(); } });
+
+/* ---- Imagen que llega desde otra app ---- */
+async function recibir() {
+  let f; try { f = await Nativo.recibir(); } catch (e) { hoja('No se pudo abrir', String((e && e.message) || e), [['Entendido', 1, 1]]); return; }
+  if (!f) return;
+  if ($('#dlg').open) { $('#dlg').close(); await new Promise(r => setTimeout(r, 60)); }
+  if (img) finYa();
+  if (await puedeReemplazar()) abrirArchivo(f);
 }
 $('#file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) abrirArchivo(f); };
-$('#abrir').onclick = elegir; $('#ejemplo').onclick = ejemplo;
+$('#abrir').onclick = elegir; $('#ejemplo').onclick = async () => { if (await puedeReemplazar()) ejemplo(); };
 
 /* ---- Vista ---- */
 function aplicar() { cv.style.transform = `translate(${ox}px,${oy}px) scale(${esc})`; cv.style.imageRendering = esc > 3 ? 'pixelated' : 'auto'; }
@@ -85,7 +129,7 @@ function ciclo() {
   if (cola.length && Motor.activo) pedir(); else if (cerrar) finTrazo();
 }
 const pedir = () => { if (!cuadro) cuadro = requestAnimationFrame(ciclo); };
-function finTrazo() { cerrar = false; const r = Motor.terminar(); if (r) { dib(r); sinGuardar = true; } botones(); }
+function finTrazo() { cerrar = false; const r = Motor.terminar(); if (r) { dib(r); sinGuardar = true; programar(); } botones(); }
 function finYa() {   // termina en el acto un trazo que quedó procesándose
   if (!Motor.activo) return;
   while (cola.length) if (Motor.avanzar(cola[0][0], cola[0][1])) cola.shift();
@@ -150,8 +194,8 @@ document.querySelectorAll('[data-h]').forEach(b => { b.onclick = () => elegirHer
 let aroT;
 $('#tam').oninput = e => { aj[herr].tam = +e.target.value; numeros(); if (img) { ponerAro([zona.clientWidth / 2, zona.clientHeight / 2]); clearTimeout(aroT); aroT = setTimeout(() => { if (!ptr.size) aro.hidden = true; }, 900); } };
 $('#fza').oninput = e => { aj[herr].fza = +e.target.value; numeros(); };
-$('#deshacer').onclick = () => { finYa(); dib(Motor.deshacer()); sinGuardar = true; botones(); };
-$('#rehacer').onclick = () => { dib(Motor.rehacer()); sinGuardar = true; botones(); };
+$('#deshacer').onclick = () => { finYa(); dib(Motor.deshacer()); sinGuardar = true; programar(); botones(); };
+$('#rehacer').onclick = () => { dib(Motor.rehacer()); sinGuardar = true; programar(); botones(); };
 const cmp = $('#comparar'); let viendo = false;
 cmp.onclick = () => {
   if (!img) return; finYa(); viendo = !viendo;
@@ -182,16 +226,16 @@ async function guardar() {
     avisar('Guardando…');
     try {
       const r = v === 'share' ? (await Nativo.compartir(blob, n) ? 'compartida' : '') : await Nativo.guardar(blob, n);
-      if (r) { sinGuardar = false; avisar(r === 'galeria' ? 'Guardada en la galería' : 'Listo'); } else avisar('No se guardó');
+      if (r) { yaGuardado(); avisar(r === 'galeria' ? 'Guardada en la galería' : 'Listo'); } else avisar('No se guardó');
     } catch (e) { hoja('No se pudo guardar', String((e && e.message) || e), [['Entendido', 1, 1]]); }
     return;
   }
   if (v === 'share') {
     const f = new File([blob], n, { type: blob.type });
-    if (navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); sinGuardar = false; } catch (e) { if (e.name !== 'AbortError') avisar('No se pudo compartir'); } return; }
+    if (navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); yaGuardado(); } catch (e) { if (e.name !== 'AbortError') avisar('No se pudo compartir'); } return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = n; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  sinGuardar = false; avisar('Guardada en Descargas');
+  yaGuardado(); avisar('Guardada en Descargas');
 }
 $('#guardar').onclick = guardar;
 let instalar = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalar = e; });
@@ -207,6 +251,14 @@ const App = Nativo.plug('App');
 if (App) App.addListener('backButton', async () => {
   if ($('#dlg').open) { $('#dlg').close(); return; }
   if (sinGuardar && !await hoja('Tenés cambios sin guardar', 'Si salís, se pierden.', [['Seguir editando', 0, 1], ['Salir sin guardar', 1]])) return;
+  if (sinGuardar) { sinGuardar = false; clearTimeout(autoT); trabajo++; await Borrador.borrar(); }
   App.exitApp();
 });
+/* Al arrancar: primero mira si quedó un trabajo a medias y después si otra app mandó una imagen */
+(async () => {
+  pendiente = await Borrador.leer();
+  if (pendiente && !img) { const b = $('#seguir'); b.textContent = 'Seguir con «' + pendiente.nombre + '»'; b.hidden = false; $('#abrir').classList.remove('primario'); }
+  const G = Nativo.plug('Galeria');
+  if (G) { G.addListener('recibida', recibir); recibir(); }
+})();
 if (!Nativo.es && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

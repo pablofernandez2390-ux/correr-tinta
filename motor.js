@@ -10,12 +10,12 @@ const Motor = (() => {
   const hechos = [], rehechos = [];
   const TOPE = 220e6;
 
-  function cargar(datos, w, h) {
+  function cargar(datos, w, h, inicial) {   // inicial: la imagen original, si se retoma un trabajo
     W = w; H = h; px = datos;
-    src = new Uint8ClampedArray(px); orig = new Uint8ClampedArray(px);
+    src = new Uint8ClampedArray(px); orig = inicial || new Uint8ClampedArray(px);
     dx = dy = null;
     opaca = true;
-    for (let i = 3; i < px.length; i += 4) if (px[i] !== 255) { opaca = false; break; }
+    for (let i = 3; i < px.length; i += 4) if (px[i] !== 255 || orig[i] !== 255) { opaca = false; break; }
     hechos.length = rehechos.length = 0; trazo = null;
   }
   const vacio = () => ({ x0: W, y0: H, x1: 0, y1: 0 });
@@ -39,13 +39,13 @@ const Motor = (() => {
     radio = Math.max(1.5, radio);
     trazo = { tipo, x, y, r: radio, f: fuerza, zona: vacio(), sucio: vacio(), primero: true };
     if (tipo === 'deformar' && !dx) { dx = new Float32Array(W * H); dy = new Float32Array(W * H); }
-    if (tipo === 'dedo') { trazo.r = Math.round(radio); toqueDedo(x, y); }
+    if (tipo === 'dedo') { trazo.r = Math.round(radio); }   // carga la tinta al empezar a moverse, cuando ya se sabe hacia dónde
     if (tipo === 'restaurar') toqueRestaurar(x, y);
   }
   /* Avanza hacia (x,y) un paso. Devuelve true cuando ya llegó. */
   function avanzar(x, y) {
     const t = trazo, ex = x - t.x, ey = y - t.y, d = Math.hypot(ex, ey);
-    const paso = Math.max(1, t.r * (t.tipo === 'deformar' ? 0.22 : t.tipo === 'dedo' ? 0.042 : 0.3));
+    const paso = Math.max(1, t.r * (t.tipo === 'deformar' ? 0.22 : t.tipo === 'dedo' ? 0.07 : 0.3));
     if (t.tipo === 'deformar') {
       if (d < 0.05) return true;
       const k = Math.min(1, paso / d);
@@ -54,6 +54,10 @@ const Motor = (() => {
       return k === 1;
     }
     if (d < paso) return true;
+    if (t.tipo === 'dedo') {
+      t.mx = Math.round(ex / d * paso / 3); t.my = Math.round(ey / d * paso / 3);
+      if (t.primero) toqueDedo(t.x, t.y);
+    }
     t.x += ex * paso / d; t.y += ey * paso / d;
     if (t.tipo === 'dedo') toqueDedo(t.x, t.y); else toqueRestaurar(t.x, t.y);
     return false;
@@ -150,7 +154,7 @@ const Motor = (() => {
     const t = trazo, r = t.r, n = 2 * r + 1; cx = Math.round(cx); cy = Math.round(cy);
     prepararMascara(r, 'dedo');
     if (t.primero && tinta.length < n * n * 4) tinta = new Float32Array(n * n * 4);
-    const lleva = Math.pow(t.f, 0.7), toma = 1 - lleva, primero = t.primero;
+    const lleva = Math.pow(t.f, 0.7), toma = 1 - lleva, primero = t.primero, mx = t.mx, my = t.my, liso = mx !== 0 || my !== 0;
     for (let j = 0; j < n; j++) {
       const y = cy - r + j, yy = y < 0 ? 0 : y >= H ? H - 1 : y;
       const v = j - r, i0 = r - Math.floor(Math.sqrt(r * r - v * v)), i1 = n - i0;   // solo lo que cae dentro del círculo
@@ -158,8 +162,15 @@ const Motor = (() => {
         const w = mascara[m];
         const x = cx - r + i, xx = x < 0 ? 0 : x >= W ? W - 1 : x, p = (yy * W + xx) * 4;
         const a = opaca ? 1 : px[p + 3] / 255, R = px[p] * a, G = px[p + 1] * a, B = px[p + 2] * a;
-        if (primero) { tinta[q] = R; tinta[q + 1] = G; tinta[q + 2] = B; tinta[q + 3] = a; continue; }
-        const tr = tinta[q] = tinta[q] * lleva + R * toma, tg = tinta[q + 1] = tinta[q + 1] * lleva + G * toma, tb = tinta[q + 2] = tinta[q + 2] * lleva + B * toma, ta = tinta[q + 3] = tinta[q + 3] * lleva + a * toma;
+        let lr = R, lg = G, lb = B, la = a;
+        if (liso) {
+          let x1 = x + mx, y1 = y + my, x2 = x - mx, y2 = y - my;
+          x1 = x1 < 0 ? 0 : x1 >= W ? W - 1 : x1; x2 = x2 < 0 ? 0 : x2 >= W ? W - 1 : x2; y1 = y1 < 0 ? 0 : y1 >= H ? H - 1 : y1; y2 = y2 < 0 ? 0 : y2 >= H ? H - 1 : y2;
+          const p1 = (y1 * W + x1) * 4, p2 = (y2 * W + x2) * 4, a1 = opaca ? 1 : px[p1 + 3] / 255, a2 = opaca ? 1 : px[p2 + 3] / 255;
+          lr = (R + px[p1] * a1 + px[p2] * a2) / 3; lg = (G + px[p1 + 1] * a1 + px[p2 + 1] * a2) / 3; lb = (B + px[p1 + 2] * a1 + px[p2 + 2] * a2) / 3; la = (a + a1 + a2) / 3;
+        }
+        if (primero) { tinta[q] = lr; tinta[q + 1] = lg; tinta[q + 2] = lb; tinta[q + 3] = la; continue; }
+        const tr = tinta[q] = tinta[q] * lleva + lr * toma, tg = tinta[q + 1] = tinta[q + 1] * lleva + lg * toma, tb = tinta[q + 2] = tinta[q + 2] * lleva + lb * toma, ta = tinta[q + 3] = tinta[q + 3] * lleva + la * toma;
         if (x !== xx || y !== yy) continue;
         if (opaca) { px[p] = R + (tr - R) * w; px[p + 1] = G + (tg - G) * w; px[p + 2] = B + (tb - B) * w; }
         else {
@@ -171,13 +182,24 @@ const Motor = (() => {
     t.primero = false;
     if (!primero) { const [x0, y0, x1, y1] = caja(cx, cy, r); if (x1 > x0 && y1 > y0) { unir(t.sucio, x0, y0, x1, y1); unir(t.zona, x0, y0, x1, y1); } }
   }
+  function acercar(i, meta, v) {
+    const d = meta - px[i]; if (!d || v <= 0) return;
+    const e = d * v; px[i] += Math.abs(e) < 1 && v > 0.02 ? Math.sign(d) : e;
+  }
   function toqueRestaurar(cx, cy) {
     const t = trazo, r = t.r, [x0, y0, x1, y1] = caja(cx, cy, r), f = t.f * t.f;
     if (x1 <= x0 || y1 <= y0) return;
     for (let y = y0; y < y1; y++) for (let x = x0, p = (y * W + x0) * 4; x < x1; x++, p += 4) {
       const u = Math.hypot(x - cx, y - cy) / r; if (u >= 1) continue;
       let v = Math.min(1, (1 - u) / 0.6); v = v * v * (3 - 2 * v) * f;
-      for (let c = 0; c < 4; c++) { const d = orig[p + c] - px[p + c]; if (d) { const e = d * v; px[p + c] += Math.abs(e) < 1 && v > 0.02 ? Math.sign(d) : e; } }
+      if (opaca) { for (let c = 0; c < 3; c++) acercar(p + c, orig[p + c], v); continue; }
+      const a0 = px[p + 3], a1 = orig[p + 3];
+      if (a0 === a1 && px[p] === orig[p] && px[p + 1] === orig[p + 1] && px[p + 2] === orig[p + 2]) continue;
+      // un punto transparente no tiene color propio: solo aporta color lo que se ve
+      const na = a0 + (a1 - a0) * v, k = na > 0 ? a1 * v / na : 1;
+      for (let c = 0; c < 3; c++) acercar(p + c, orig[p + c], a1 === 0 ? 0 : k);
+      acercar(p + 3, a1, v);
+      if (px[p + 3] === 0) px[p] = px[p + 1] = px[p + 2] = 0;
     }
     unir(t.sucio, x0, y0, x1, y1); unir(t.zona, x0, y0, x1, y1);
   }
