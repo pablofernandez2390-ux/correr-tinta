@@ -170,7 +170,7 @@ addEventListener('keyup', e => { if (e.code === 'Space') espacio = false; });
 async function guardar() {
   finYa(); if (viendo) cmp.onclick();
   const ops = [['PNG, sin pérdida de calidad', 'png', 1], ['JPG, pesa menos', 'jpg']];
-  if (navigator.canShare) ops.push(['Compartir…', 'share']);
+  if (navigator.canShare || Nativo.es) ops.push(['Compartir…', 'share']);
   const v = await hoja('Guardar imagen', cv.width + ' × ' + cv.height + ' píxeles', [...ops, ['Cancelar', null]]);
   if (!v) return;
   const jpg = v === 'jpg'; let c = cv;
@@ -178,6 +178,14 @@ async function guardar() {
   const blob = await new Promise(ok => c.toBlob(ok, jpg ? 'image/jpeg' : 'image/png', 0.94));
   if (!blob) { avisar('No se pudo crear el archivo'); return; }
   const n = nombre + '-tinta.' + (jpg ? 'jpg' : 'png');
+  if (Nativo.es) {
+    avisar('Guardando…');
+    try {
+      const r = v === 'share' ? (await Nativo.compartir(blob, n) ? 'compartida' : '') : await Nativo.guardar(blob, n);
+      if (r) { sinGuardar = false; avisar(r === 'galeria' ? 'Guardada en la galería' : 'Listo'); } else avisar('No se guardó');
+    } catch (e) { hoja('No se pudo guardar', String((e && e.message) || e), [['Entendido', 1, 1]]); }
+    return;
+  }
   if (v === 'share') {
     const f = new File([blob], n, { type: blob.type });
     if (navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); sinGuardar = false; } catch (e) { if (e.name !== 'AbortError') avisar('No se pudo compartir'); } return; }
@@ -194,4 +202,11 @@ $('#menu').onclick = async () => {
 };
 addEventListener('beforeunload', e => { if (sinGuardar) e.preventDefault(); });
 document.body.classList.add('vacio'); elegirHerr('dedo');
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* Botón Atrás de Android: cierra el menú abierto o avisa si hay cambios sin guardar */
+const App = Nativo.plug('App');
+if (App) App.addListener('backButton', async () => {
+  if ($('#dlg').open) { $('#dlg').close(); return; }
+  if (sinGuardar && !await hoja('Tenés cambios sin guardar', 'Si salís, se pierden.', [['Seguir editando', 0, 1], ['Salir sin guardar', 1]])) return;
+  App.exitApp();
+});
+if (!Nativo.es && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

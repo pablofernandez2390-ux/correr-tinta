@@ -45,7 +45,7 @@ const Motor = (() => {
   /* Avanza hacia (x,y) un paso. Devuelve true cuando ya llegó. */
   function avanzar(x, y) {
     const t = trazo, ex = x - t.x, ey = y - t.y, d = Math.hypot(ex, ey);
-    const paso = Math.max(1, t.r * (t.tipo === 'deformar' ? 0.22 : t.tipo === 'dedo' ? 0.08 : 0.3));
+    const paso = Math.max(1, t.r * (t.tipo === 'deformar' ? 0.22 : t.tipo === 'dedo' ? 0.042 : 0.3));
     if (t.tipo === 'deformar') {
       if (d < 0.05) return true;
       const k = Math.min(1, paso / d);
@@ -153,8 +153,9 @@ const Motor = (() => {
     const lleva = Math.pow(t.f, 0.7), toma = 1 - lleva, primero = t.primero;
     for (let j = 0; j < n; j++) {
       const y = cy - r + j, yy = y < 0 ? 0 : y >= H ? H - 1 : y;
-      for (let i = 0, m = j * n, q = m * 4; i < n; i++, m++, q += 4) {
-        const w = mascara[m]; if (w === 0) continue;
+      const v = j - r, i0 = r - Math.floor(Math.sqrt(r * r - v * v)), i1 = n - i0;   // solo lo que cae dentro del círculo
+      for (let i = i0, m = j * n + i0, q = m * 4; i < i1; i++, m++, q += 4) {
+        const w = mascara[m];
         const x = cx - r + i, xx = x < 0 ? 0 : x >= W ? W - 1 : x, p = (yy * W + xx) * 4;
         const a = opaca ? 1 : px[p + 3] / 255, R = px[p] * a, G = px[p + 1] * a, B = px[p + 2] * a;
         if (primero) { tinta[q] = R; tinta[q + 1] = G; tinta[q + 2] = B; tinta[q + 3] = a; continue; }
