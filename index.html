@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Correr tinta</title>
+<meta name="theme-color" content="#242528">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Correr tinta</h1>
+  <button id="deshacer" class="ic" aria-label="Deshacer" disabled><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/></svg></button>
+  <button id="rehacer" class="ic" aria-label="Rehacer" disabled><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/></svg></button>
+  <button id="menu" class="ic" aria-label="Más opciones"><svg viewBox="0 0 24 24"><path d="M12 5v.01M12 12v.01M12 19v.01" stroke-width="3.4"/></svg></button>
+</header>
+<main id="zona">
+  <canvas id="lienzo" hidden></canvas>
+  <div id="aro" hidden></div>
+  <section id="inicio">
+    <p>Abrí una imagen y arrastrá el dedo para correr la tinta.</p>
+    <button class="btn primario" id="abrir">Abrir imagen</button>
+    <button class="btn" id="ejemplo">Probar con una de ejemplo</button>
+    <p class="nota">La imagen no se sube a ningún lado: todo pasa en tu dispositivo.</p>
+  </section>
+</main>
+<section id="panel" hidden aria-label="Pinceles">
+  <div class="herr" role="group" aria-label="Pincel">
+    <button data-h="dedo" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M12 3c3 4 5 6.5 5 9.5a5 5 0 0 1-10 0C7 9.5 9 7 12 3ZM3 21c4-2 7 1 10-.5s5-1.5 8-.5"/></svg>Dedo</button>
+    <button data-h="deformar" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 19h18M3 12c5 0 5-5 9-5s4 5 9 5M7 3v18M17 3v18"/></svg>Deformar</button>
+    <button data-h="restaurar" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2"/></svg>Restaurar</button>
+  </div>
+  <p id="explica"></p>
+  <div class="ctl"><label for="tam">Tamaño</label><input type="range" id="tam" min="8" max="260" value="70"><output id="tamO"></output></div>
+  <div class="ctl"><label for="fza">Fuerza</label><input type="range" id="fza" min="5" max="100" value="60"><output id="fzaO"></output></div>
+  <div class="fila"><button class="btn" id="comparar">Ver original</button><button class="btn" id="encuadrar">Ver entera</button><button class="btn primario" id="guardar">Guardar</button></div>
+</section>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept="image/*" hidden>
+<script src="motor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
