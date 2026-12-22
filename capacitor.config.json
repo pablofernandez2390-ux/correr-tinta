@@ -1,1 +1,8 @@
-{"appId":"uy.corrertinta.app","appName":"Correr tinta","webDir":"www"}
+{
+  "appId": "uy.corrertinta.app",
+  "appName": "Correr tinta",
+  "webDir": "www",
+  "plugins": {
+    "SystemBars": { "style": "DARK" }
+  }
+}
